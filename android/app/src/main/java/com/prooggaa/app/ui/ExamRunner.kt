@@ -21,7 +21,8 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import org.json.JSONArray
 import org.json.JSONObject
-import java.time.Instant
+import java.text.SimpleDateFormat
+import java.util.Locale
 
 private class Answer(selected: List<String>, text: String) {
     var selected by mutableStateOf(selected)
@@ -91,7 +92,7 @@ fun ExamRunner(api: Api, exam: JSONObject, title: String, onFinished: () -> Unit
     // Count down on the phone's monotonic clock from the server's own "now".
     LaunchedEffect(attemptId) {
         if (exam.isNull("deadlineAt")) return@LaunchedEffect
-        val total = Instant.parse(exam.getString("deadlineAt")).toEpochMilli() - Instant.parse(exam.getString("serverNow")).toEpochMilli()
+        val total = millis(exam.getString("deadlineAt")) - millis(exam.getString("serverNow"))
         val end = SystemClock.elapsedRealtime() + total
         while (true) {
             val left = ((end - SystemClock.elapsedRealtime()) / 1000).coerceAtLeast(0)
@@ -211,3 +212,6 @@ fun ExamRunner(api: Api, exam: JSONObject, title: String, onFinished: () -> Unit
         )
     }
 }
+
+/** The website's times, "2026-01-31T10:20:30.000Z". (java.time needs Android 8; the app runs on 7.) */
+private fun millis(iso: String): Long = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss.SSSX", Locale.US).parse(iso)!!.time
