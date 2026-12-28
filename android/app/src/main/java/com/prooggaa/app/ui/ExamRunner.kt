@@ -1,4 +1,4 @@
-package com.prooggaa.nativeapp
+package com.prooggaa.app.ui
 
 import android.app.Activity
 import android.os.SystemClock

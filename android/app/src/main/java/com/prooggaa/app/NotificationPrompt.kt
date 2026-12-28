@@ -102,4 +102,10 @@ class NotificationPrompt(
     private fun matchWidth() = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
     private fun color(id: Int) = ContextCompat.getColor(activity, id)
     private fun dp(v: Int) = Comic.dp(activity, v)
+
+    companion object {
+        const val PREFS = "notification-prompt"
+        const val KEY_ASK_AGAIN_AT = "askAgainAt"
+        const val ASK_AGAIN_AFTER_MS = 3 * 24 * 60 * 60 * 1000L
+    }
 }

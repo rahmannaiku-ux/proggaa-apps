@@ -14,5 +14,3 @@ dependencyResolutionManagement {
 }
 rootProject.name = "Proggaa"
 include(":app")
-
-include(":nativeapp")

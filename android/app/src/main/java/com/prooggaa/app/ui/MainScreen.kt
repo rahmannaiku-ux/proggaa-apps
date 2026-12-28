@@ -1,4 +1,4 @@
-package com.prooggaa.nativeapp
+package com.prooggaa.app.ui
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.clickable
@@ -16,13 +16,23 @@ import kotlinx.coroutines.launch
 import org.json.JSONObject
 
 @Composable
-fun MainScreen(api: Api, onSignedOut: () -> Unit) {
+fun MainScreen(api: Api, wanted: String?, onWantedOpened: () -> Unit, onSignedOut: () -> Unit) {
     var tab by rememberSaveable { mutableStateOf("home") }
     // Screens opened on top of the tab, oldest first, separated by spaces.
     var trail by rememberSaveable { mutableStateOf("") }
     val scope = rememberCoroutineScope()
     val stack = trail.split(' ').filter { it.isNotEmpty() }
     val open: (String) -> Unit = { trail = (stack + it).joinToString(" ") }
+    LaunchedEffect(wanted) {
+        val to = wanted ?: return@LaunchedEffect
+        if (to in listOf("home", "courses", "community", "chats")) {
+            tab = to
+            trail = ""
+        } else {
+            open(to)
+        }
+        onWantedOpened()
+    }
     BackHandler(enabled = stack.isNotEmpty() || tab != "home") {
         if (stack.isNotEmpty()) trail = stack.dropLast(1).joinToString(" ") else tab = "home"
     }
@@ -76,13 +86,22 @@ private fun Loaded(
     var attempt by remember(key) { mutableIntStateOf(0) }
     var data by remember(key) { mutableStateOf<JSONObject?>(null) }
     var error by remember(key) { mutableStateOf<String?>(null) }
+    var needsProfile by remember(key) { mutableStateOf(false) }
+    val exits = LocalExits.current
 
     LaunchedEffect(key, attempt) {
         error = null
         try {
             data = load()
         } catch (e: ApiException) {
-            if (e.status == 401) onSignedOut() else error = e.message
+            when {
+                e.status == 401 -> onSignedOut()
+                e.code == "staff_use_web" -> exits.staff()
+                else -> {
+                    error = e.message
+                    needsProfile = e.code == "profile_required"
+                }
+            }
         }
     }
 
@@ -100,6 +119,7 @@ private fun Loaded(
                 CircularProgressIndicator()
             } else {
                 Text(message)
+                if (needsProfile) Button(onClick = { exits.site("/complete-profile") }) { Text("Finish my profile") }
                 TextButton(onClick = { attempt++ }) { Text("Try again") }
                 TextButton(onClick = onSignedOut) { Text("Sign out") }
             }

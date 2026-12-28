@@ -102,4 +102,15 @@ class SiteTest {
         assertNull(Site.versionCode("1.100.0"))
         assertNull(Site.versionCode("1.x.0"))
     }
+
+    @Test
+    fun appScreensForSitePages() {
+        assertEquals("chat/abc_1", Site.nativeScreen("/community/messages/abc_1?x=1"))
+        assertEquals("chats", Site.nativeScreen("/community/messages"))
+        assertEquals("home", Site.nativeScreen("/dashboard/"))
+        assertNull(Site.nativeScreen("/settings"))
+        assertNull(Site.nativeScreen("/exams/a/b"))
+        assertEquals("/books?q=1", Site.siteTarget("https://prooggaa.com/books?q=1"))
+        assertNull(Site.siteTarget("https://prooggaa.com.evil.example/books"))
+    }
 }

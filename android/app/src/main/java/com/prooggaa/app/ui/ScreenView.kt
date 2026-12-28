@@ -1,7 +1,19 @@
-package com.prooggaa.nativeapp
+package com.prooggaa.app.ui
 
-import android.content.Intent
+import android.graphics.BitmapFactory
 import android.net.Uri
+import android.provider.OpenableColumns
+import android.widget.MediaController
+import android.widget.VideoView as Player
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.Image
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.viewinterop.AndroidView
+import com.prooggaa.app.Site
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -32,15 +44,23 @@ fun ScreenView(api: Api, path: String, onOpen: (String) -> Unit, onSignedOut: ()
     var message by remember(path) { mutableStateOf<String?>(null) }
     var busy by remember(path) { mutableStateOf(false) }
     var asking by remember(path) { mutableStateOf<Pair<String, () -> Unit>?>(null) }
+    var needsProfile by remember(path) { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
-    val context = LocalContext.current
+    val exits = LocalExits.current
 
     LaunchedEffect(path, version) {
         try {
             data = api.screen(path)
             error = null
         } catch (e: ApiException) {
-            if (e.status == 401) onSignedOut() else error = e.message
+            when {
+                e.status == 401 -> onSignedOut()
+                e.code == "staff_use_web" -> exits.staff()
+                else -> {
+                    error = e.message
+                    needsProfile = e.code == "profile_required"
+                }
+            }
         }
     }
     // Chats ask to be refreshed while they are open.
@@ -57,9 +77,11 @@ fun ScreenView(api: Api, path: String, onOpen: (String) -> Unit, onSignedOut: ()
         busy = true
         scope.launch {
             try {
-                api.action(action, args)
+                val result = api.action(action, args).optJSONObject("result")
                 done()
                 version++
+                val go = result?.optString("go").orEmpty()
+                if (go.isNotEmpty()) onOpen(go)
             } catch (e: ApiException) {
                 if (e.status == 401) onSignedOut() else message = e.message
             } finally {
@@ -80,6 +102,7 @@ fun ScreenView(api: Api, path: String, onOpen: (String) -> Unit, onSignedOut: ()
                 CircularProgressIndicator()
             } else {
                 Text(failed)
+                if (needsProfile) Button(onClick = { exits.site("/complete-profile") }) { Text("Finish my profile") }
                 TextButton(onClick = { error = null; version++ }) { Text("Try again") }
                 TextButton(onClick = onSignedOut) { Text("Sign out") }
             }
@@ -112,11 +135,10 @@ fun ScreenView(api: Api, path: String, onOpen: (String) -> Unit, onSignedOut: ()
                 busy = busy,
                 onOpen = onOpen,
                 onBrowser = { url ->
-                    if (url.startsWith("https://")) {
-                        runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }
-                            .onFailure { message = "No app can open this." }
-                    }
+                    val page = Site.siteTarget(url)
+                    if (page != null) exits.site(page) else if (url.startsWith("https://")) exits.outside(url)
                 },
+                onMessage = { message = it },
                 onAction = { action, args, confirm, done ->
                     if (confirm.isEmpty()) run(action, args, done) else asking = confirm to { run(action, args, done) }
                 },
@@ -149,6 +171,7 @@ private fun BlockView(
     onOpen: (String) -> Unit,
     onBrowser: (String) -> Unit,
     onAction: (String, JSONArray, String, () -> Unit) -> Unit,
+    onMessage: (String) -> Unit,
 ) {
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
     when (block.getString("t")) {
@@ -202,6 +225,10 @@ private fun BlockView(
             }
         }
         "form" -> FormView(block, busy, onAction)
+        "image" -> RemoteImage(api, block.getString("url"))
+        "clip" -> Clip(api, block.getString("url"))
+        "search" -> SearchBox(block, onOpen)
+        "upload" -> UploadView(api, block, busy, onAction, onMessage)
         "video" -> VideoView(api, block.getString("youtubeId"), block.optString("lessonId"), block.optInt("resume"))
         "message" -> {
             val mine = block.optBoolean("mine")
@@ -230,27 +257,7 @@ private fun FormView(block: JSONObject, busy: Boolean, onAction: (String, JSONAr
     val values = remember(key) { mutableStateMapOf<String, String>().apply { fields.forEach { put(it.getString("name"), it.optString("value")) } } }
 
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        fields.forEach { field ->
-            val name = field.getString("name")
-            val type = field.optString("type")
-            OutlinedTextField(
-                value = values[name].orEmpty(),
-                onValueChange = { values[name] = it },
-                label = { Text(field.getString("label")) },
-                singleLine = !field.optBoolean("multiline"),
-                minLines = if (field.optBoolean("multiline")) 3 else 1,
-                visualTransformation = if (type == "password") PasswordVisualTransformation() else VisualTransformation.None,
-                keyboardOptions = KeyboardOptions(
-                    keyboardType = when (type) {
-                        "password" -> KeyboardType.Password
-                        "phone" -> KeyboardType.Phone
-                        "number" -> KeyboardType.Decimal
-                        else -> KeyboardType.Text
-                    },
-                ),
-                modifier = Modifier.fillMaxWidth(),
-            )
-        }
+        fields.forEach { FieldView(it, values) }
         Button(
             enabled = !busy && values.values.any { it.isNotBlank() },
             onClick = {
@@ -271,3 +278,194 @@ private fun FormView(block: JSONObject, busy: Boolean, onAction: (String, JSONAr
         ) { Text(block.getString("submit")) }
     }
 }
+
+@Composable
+private fun FieldView(field: JSONObject, values: MutableMap<String, String>) {
+    val name = field.getString("name")
+    val type = field.optString("type")
+    if (type == "choice") {
+        ChoiceField(field.getString("label"), field.getJSONArray("options").objects(), values[name].orEmpty()) { values[name] = it }
+        return
+    }
+    OutlinedTextField(
+        value = values[name].orEmpty(),
+        onValueChange = { values[name] = it },
+        label = { Text(field.getString("label")) },
+        singleLine = !field.optBoolean("multiline"),
+        minLines = if (field.optBoolean("multiline")) 3 else 1,
+        visualTransformation = if (type == "password") PasswordVisualTransformation() else VisualTransformation.None,
+        keyboardOptions = KeyboardOptions(
+            keyboardType = when (type) {
+                "password" -> KeyboardType.Password
+                "phone" -> KeyboardType.Phone
+                "number" -> KeyboardType.Decimal
+                else -> KeyboardType.Text
+            },
+        ),
+        modifier = Modifier.fillMaxWidth(),
+    )
+}
+
+@Composable
+private fun ChoiceField(label: String, options: List<JSONObject>, value: String, onPick: (String) -> Unit) {
+    var open by remember { mutableStateOf(false) }
+    val chosen = options.firstOrNull { it.getString("value") == value }?.getString("label")
+    Box {
+        OutlinedButton(onClick = { open = true }, modifier = Modifier.fillMaxWidth()) {
+            Text(if (chosen == null) label else "$label: $chosen")
+        }
+        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+            options.forEach { option ->
+                DropdownMenuItem(
+                    text = { Text(option.getString("label")) },
+                    onClick = { onPick(option.getString("value")); open = false },
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun SearchBox(block: JSONObject, onOpen: (String) -> Unit) {
+    var words by remember { mutableStateOf(block.optString("value")) }
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        OutlinedTextField(
+            value = words,
+            onValueChange = { words = it },
+            label = { Text(block.getString("label")) },
+            singleLine = true,
+            modifier = Modifier.fillMaxWidth(),
+        )
+        Button(enabled = words.isNotBlank(), onClick = { onOpen("${block.getString("screen")}/${Uri.encode(words.trim())}") }) {
+            Text("Search")
+        }
+    }
+}
+
+/** A picture, decoded no wider than a phone needs. */
+@Composable
+private fun RemoteImage(api: Api, url: String) {
+    var bitmap by remember(url) { mutableStateOf<android.graphics.Bitmap?>(null) }
+    var failed by remember(url) { mutableStateOf(false) }
+    LaunchedEffect(url) {
+        val bytes = api.bytes(url)
+        bitmap = bytes?.let {
+            withContext(Dispatchers.Default) {
+                val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                BitmapFactory.decodeByteArray(it, 0, it.size, bounds)
+                var sample = 1
+                while (bounds.outWidth / sample > 1600 || bounds.outHeight / sample > 3200) sample *= 2
+                BitmapFactory.decodeByteArray(it, 0, it.size, BitmapFactory.Options().apply { inSampleSize = sample })
+            }
+        }
+        failed = bitmap == null
+    }
+    val shown = bitmap
+    when {
+        shown != null -> Image(shown.asImageBitmap(), contentDescription = null, contentScale = ContentScale.FillWidth, modifier = Modifier.fillMaxWidth())
+        failed -> Text("The picture couldn't be loaded.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+        else -> LinearProgressIndicator(Modifier.fillMaxWidth())
+    }
+}
+
+/** A reel or posted video. Nothing is downloaded until it is played. */
+@Composable
+private fun Clip(api: Api, url: String) {
+    var playing by remember(url) { mutableStateOf(false) }
+    if (!playing) {
+        OutlinedButton(onClick = { playing = true }, modifier = Modifier.fillMaxWidth().height(120.dp)) { Text("▶  Play video") }
+        return
+    }
+    val (full, headers) = api.file(url)
+    AndroidView(
+        modifier = Modifier.fillMaxWidth().height(420.dp),
+        factory = { context ->
+            Player(context).apply {
+                setMediaController(MediaController(context).also { it.setAnchorView(this) })
+                setVideoURI(Uri.parse(full), headers)
+                setOnPreparedListener { start() }
+            }
+        },
+        onRelease = { it.stopPlayback() },
+    )
+}
+
+/** Picks files, uploads them, then runs the action with their addresses. */
+@Composable
+private fun UploadView(
+    api: Api,
+    block: JSONObject,
+    busy: Boolean,
+    onAction: (String, JSONArray, String, () -> Unit) -> Unit,
+    onMessage: (String) -> Unit,
+) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var uploading by remember { mutableStateOf(false) }
+    val fields = block.getJSONArray("fields").objects()
+    val values = remember { mutableStateMapOf<String, String>().apply { fields.forEach { put(it.getString("name"), it.optString("value")) } } }
+    val many = block.getBoolean("many")
+    val images = block.getString("context") == "COMMUNITY_IMAGE"
+
+    fun send(picked: List<Uri>) {
+        if (picked.isEmpty()) return
+        uploading = true
+        scope.launch {
+            try {
+                val urls = picked.map { uri ->
+                    val (name, bytes) = withContext(Dispatchers.IO) {
+                        var name = "file"
+                        context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use {
+                            if (it.moveToFirst()) name = it.getString(0) ?: name
+                        }
+                        val bytes = context.contentResolver.openInputStream(uri)?.use { stream ->
+                            val out = java.io.ByteArrayOutputStream()
+                            val buffer = ByteArray(64 * 1024)
+                            while (true) {
+                                val read = stream.read(buffer)
+                                if (read < 0) break
+                                out.write(buffer, 0, read)
+                                if (out.size() > MAX_UPLOAD) throw ApiException(413, "too_large", "That file is too large.")
+                            }
+                            out.toByteArray()
+                        } ?: throw ApiException(0, "unreadable", "That file couldn't be read.")
+                        name to bytes
+                    }
+                    api.upload(block.getString("context"), name, context.contentResolver.getType(uri) ?: "application/octet-stream", bytes)
+                }
+                val input = JSONObject(block.getJSONObject("object").toString())
+                fields.forEach { input.put(it.getString("name"), values[it.getString("name")].orEmpty()) }
+                val into = block.getString("into")
+                if (many) {
+                    val all = input.optJSONArray(into) ?: JSONArray()
+                    urls.forEach { all.put(it) }
+                    input.put(into, all)
+                } else {
+                    input.put(into, urls.first())
+                }
+                onAction(block.getString("action"), JSONArray().put(input), "") {
+                    fields.forEach { values[it.getString("name")] = it.optString("value") }
+                }
+            } catch (e: ApiException) {
+                onMessage(e.message.orEmpty())
+            } catch (e: Exception) {
+                onMessage("That file couldn't be read.")
+            } finally {
+                uploading = false
+            }
+        }
+    }
+
+    val pickOne = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { send(listOfNotNull(it)) }
+    val pickMany = rememberLauncherForActivityResult(ActivityResultContracts.GetMultipleContents()) { send(it) }
+
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        fields.forEach { FieldView(it, values) }
+        Button(
+            enabled = !busy && !uploading,
+            onClick = { if (many) pickMany.launch("*/*") else pickOne.launch(if (images) "image/*" else "*/*") },
+        ) { Text(if (uploading) "Uploading..." else block.getString("submit")) }
+    }
+}
+
+private const val MAX_UPLOAD = 30 * 1024 * 1024
