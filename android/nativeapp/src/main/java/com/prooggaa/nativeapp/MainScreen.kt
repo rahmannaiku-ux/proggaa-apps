@@ -17,35 +17,49 @@ import org.json.JSONObject
 
 @Composable
 fun MainScreen(api: Api, onSignedOut: () -> Unit) {
-    var tab by rememberSaveable { mutableIntStateOf(0) }
-    var courseId by rememberSaveable { mutableStateOf<String?>(null) }
+    var tab by rememberSaveable { mutableStateOf("home") }
+    // Screens opened on top of the tab, oldest first, separated by spaces.
+    var trail by rememberSaveable { mutableStateOf("") }
     val scope = rememberCoroutineScope()
-    BackHandler(enabled = courseId != null || tab != 0) {
-        if (courseId != null) courseId = null else tab = 0
+    val stack = trail.split(' ').filter { it.isNotEmpty() }
+    val open: (String) -> Unit = { trail = (stack + it).joinToString(" ") }
+    BackHandler(enabled = stack.isNotEmpty() || tab != "home") {
+        if (stack.isNotEmpty()) trail = stack.dropLast(1).joinToString(" ") else tab = "home"
     }
 
     Scaffold(
         bottomBar = {
             NavigationBar {
-                listOf("Home" to "⌂", "Missions" to "▤").forEachIndexed { index, (label, icon) ->
+                listOf(
+                    Triple("home", "Home", "⌂"),
+                    Triple("courses", "Learn", "▤"),
+                    Triple("community", "Community", "◎"),
+                    Triple("chats", "Chats", "✉"),
+                    Triple("menu", "More", "☰"),
+                ).forEach { (route, label, icon) ->
                     NavigationBarItem(
-                        selected = tab == index,
-                        onClick = { tab = index; courseId = null },
+                        selected = tab == route,
+                        onClick = { tab = route; trail = "" },
                         icon = { Text(icon) },
-                        label = { Text(label) },
+                        label = { Text(label, maxLines = 1) },
                     )
                 }
             }
         },
     ) { padding ->
-        Box(Modifier.fillMaxSize().padding(padding)) {
-            val open = courseId
-            when {
-                open != null -> Loaded(open, { api.course(open) }, onSignedOut) { Outline(it) }
-                tab == 0 -> Loaded("home", { api.home() }, onSignedOut) { home ->
-                    Home(home, onOpen = { courseId = it }, onSignOut = { scope.launch { api.logout(); onSignedOut() } })
+        Box(Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding)) {
+            val path = stack.lastOrNull() ?: tab
+            key(path) {
+                when {
+                    path == "home" -> Loaded("home", { api.home() }, onSignedOut) { home ->
+                        Home(home, onOpen = { open("course/$it") }, onSignOut = { scope.launch { api.logout(); onSignedOut() } })
+                    }
+                    path == "courses" -> Loaded("courses", { api.courses() }, onSignedOut) { Courses(it, onOpen = { id -> open("course/$id") }) }
+                    path.startsWith("course/") -> path.removePrefix("course/").let { id ->
+                        Loaded(id, { api.course(id) }, onSignedOut) { Outline(it, onLesson = { lesson -> open("lesson/$lesson") }) }
+                    }
+                    else -> ScreenView(api, path, onOpen = open, onSignedOut = onSignedOut)
                 }
-                else -> Loaded("courses", { api.courses() }, onSignedOut) { Courses(it, onOpen = { id -> courseId = id }) }
             }
         }
     }
@@ -156,7 +170,7 @@ private fun Courses(data: JSONObject, onOpen: (String) -> Unit) {
 }
 
 @Composable
-private fun Outline(course: JSONObject) {
+private fun Outline(course: JSONObject, onLesson: (String) -> Unit) {
     Screen {
         item { Text(course.getString("title"), style = MaterialTheme.typography.headlineSmall) }
         course.getJSONArray("subjects").objects().forEach { subject ->
@@ -167,7 +181,10 @@ private fun Outline(course: JSONObject) {
                         chapter.getJSONArray("groups").objects().forEach { group ->
                             Text(group.getString("title"), fontWeight = FontWeight.Bold)
                             group.getJSONArray("lessons").objects().forEach { lesson ->
-                                Text((if (lesson.getBoolean("done")) "✓  " else "○  ") + lesson.getString("title"))
+                                Text(
+                                    (if (lesson.getBoolean("done")) "✓  " else "○  ") + lesson.getString("title"),
+                                    Modifier.fillMaxWidth().clickable { onLesson(lesson.getString("id")) }.padding(vertical = 8.dp),
+                                )
                             }
                         }
                     }

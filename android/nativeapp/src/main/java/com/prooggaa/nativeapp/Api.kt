@@ -33,6 +33,10 @@ class Api(private val session: Session) {
 
     suspend fun course(id: String): JSONObject = call("courses/$id")
 
+    suspend fun screen(path: String): JSONObject = call("screen/$path")
+
+    suspend fun action(name: String, args: JSONArray): JSONObject = call("action/$name", JSONObject().put("args", args))
+
     private suspend fun call(path: String, body: JSONObject? = null): JSONObject = withContext(Dispatchers.IO) {
         val connection = URL("${BuildConfig.API_BASE}/api/app/v1/$path").openConnection() as HttpURLConnection
         try {
