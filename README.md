@@ -76,6 +76,15 @@ under their own name (never over another file) and opened with the PC's app; sit
 
 ### Android (`android/`)
 
+Since 1.3.0 the student side is native (Kotlin and Jetpack Compose, `ui/`). The website sends each screen as data
+(`/api/app/v1`, `src/lib/app-api/` in the website repo) and the app draws it, so most changes to those screens need
+only a website deploy. Lesson videos use YouTube's own player in a small web view. Mentors and admins, and the pages
+only the website has (buying, live classes, settings), use the website inside the app (`WebActivity`). Someone who
+was signed in before the update stays signed in. The website must have `/api/app/v1` deployed before 1.3.0 is released.
+For a test build against a preview copy of the website: `gradle assembleDebug -PapiBase=https://...`.
+
+The notes below describe that web view:
+
 It is built to feel like a native app rather than a website in a frame:
 
 - **Native tab bar** (`TabBar.kt`): Home, Learn, Exams, Community and Chats, drawn natively in the site's style, with a
