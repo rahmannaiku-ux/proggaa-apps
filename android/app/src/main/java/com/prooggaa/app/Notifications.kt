@@ -1,10 +1,6 @@
 package com.prooggaa.app
 
 import android.Manifest
-import android.app.Activity
-import android.content.ActivityNotFoundException
-import android.net.Uri
-import android.provider.Settings
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
@@ -22,7 +18,6 @@ object Notifications {
     private const val GROUP = "proggaa"
     private const val SUMMARY_ID = 1
     private const val UPDATE_ID = 2
-    private const val KEY_PERMISSION_ASKED = "permissionAsked"
 
     fun createChannels(context: Context) {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
@@ -43,36 +38,6 @@ object Notifications {
         (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU ||
             ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED) &&
             NotificationManagerCompat.from(context).areNotificationsEnabled()
-
-    /**
-     * Android 13+ asks with its own question the first times ([ask]); once that has been refused
-     * for good (or on phones that keep new apps quiet, or older Android), the phone's
-     * notification settings for Proggaa open instead.
-     */
-    fun turnOn(activity: Activity, ask: () -> Unit) {
-        if (!allowed(activity)) {
-            val prefs = activity.getSharedPreferences(NotificationPrompt.PREFS, Context.MODE_PRIVATE)
-            val canAsk = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
-                ContextCompat.checkSelfPermission(activity, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED &&
-                (!prefs.getBoolean(KEY_PERMISSION_ASKED, false) || activity.shouldShowRequestPermissionRationale(Manifest.permission.POST_NOTIFICATIONS))
-            if (canAsk) {
-                prefs.edit().putBoolean(KEY_PERMISSION_ASKED, true).apply()
-                ask()
-                return
-            }
-        }
-        val app = Uri.parse("package:${activity.packageName}")
-        val intent = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, activity.packageName)
-        } else {
-            Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, app)
-        }
-        try {
-            activity.startActivity(intent)
-        } catch (_: ActivityNotFoundException) {
-            activity.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, app))
-        }
-    }
 
     /** "Proggaa x.y.z is ready": tapping it opens the app's update prompt. */
     fun showUpdate(context: Context, version: String, notes: String) {

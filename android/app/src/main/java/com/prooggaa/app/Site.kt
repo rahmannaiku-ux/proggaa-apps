@@ -2,7 +2,6 @@ package com.prooggaa.app
 
 import java.net.URI
 import java.net.URLDecoder
-import java.net.URLEncoder
 
 /** Where the app points, and the small rules about links that are easy to get wrong. */
 object Site {
@@ -38,48 +37,6 @@ object Site {
 
     /** New, unread notifications for the signed-in person (see the website's /api/app/notifications). */
     const val NOTIFICATIONS_API = "$BASE/api/app/notifications"
-
-    /** Opens a site page signed in as the app's user (see the website's /api/app/v1/web). */
-    fun handoff(path: String): String = "${BuildConfig.API_BASE}/api/app/v1/web?to=" + URLEncoder.encode(path, "UTF-8")
-
-    /** The path and query of a prooggaa.com address, or null for anywhere else. */
-    fun siteTarget(url: String): String? {
-        val uri = runCatching { URI(url) }.getOrNull() ?: return null
-        val host = uri.host?.lowercase() ?: return null
-        if (uri.scheme != "https" || (host != "prooggaa.com" && !host.endsWith(".prooggaa.com"))) return null
-        val path = uri.rawPath?.ifEmpty { "/" } ?: return null
-        return uri.rawQuery?.let { "$path?$it" } ?: path
-    }
-
-    private val NATIVE_PAGES = mapOf(
-        "/dashboard" to "home",
-        "/my-courses" to "courses",
-        "/community" to "community",
-        "/community/messages" to "chats",
-        "/exams" to "exams",
-        "/results" to "results",
-        "/notifications" to "notifications",
-        "/leaderboard" to "leaderboard",
-        "/calendar" to "calendar",
-    )
-    private val NATIVE_DETAILS = listOf(
-        "/community/post/" to "post/",
-        "/community/messages/" to "chat/",
-        "/exams/" to "exam/",
-        "/challenges/" to "challenge/",
-    )
-    private val ID = Regex("[A-Za-z0-9_-]+")
-
-    /** The app's own screen for a site page, or null when only the website has it. */
-    fun nativeScreen(target: String): String? {
-        val path = target.substringBefore('?').trimEnd('/')
-        NATIVE_PAGES[path]?.let { return it }
-        for ((from, to) in NATIVE_DETAILS) {
-            val id = path.removePrefix(from)
-            if (id != path && ID.matches(id)) return to + id
-        }
-        return null
-    }
 
     /** Pages that belong on the website, not in the app (checking a certificate is done in the browser). */
     private val WEBSITE_ONLY = listOf("/certificates/verify")

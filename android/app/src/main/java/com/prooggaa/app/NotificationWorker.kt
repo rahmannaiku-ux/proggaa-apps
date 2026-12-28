@@ -2,7 +2,6 @@ package com.prooggaa.app
 
 import android.content.Context
 import android.webkit.CookieManager
-import com.prooggaa.app.ui.Session
 import androidx.work.Constraints
 import androidx.work.CoroutineWorker
 import androidx.work.ExistingPeriodicWorkPolicy
@@ -29,13 +28,14 @@ class NotificationWorker(context: Context, params: WorkerParameters) : Coroutine
 
     override suspend fun doWork(): Result {
         announceUpdate()
-        val credential = credential() ?: return Result.success() // signed out
+        val cookies = withContext(Dispatchers.Main) { CookieManager.getInstance().getCookie(Site.BASE) }
+        if (cookies == null || !cookies.contains("proggaa_session=")) return Result.success() // signed out
 
         val prefs = applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         val after = prefs.getString(KEY_CURSOR, null)
-        val url = credential.api + if (after != null) "?after=" + URLEncoder.encode(after, "UTF-8") else ""
+        val url = Site.NOTIFICATIONS_API + if (after != null) "?after=" + URLEncoder.encode(after, "UTF-8") else ""
 
-        val json = when (val fetched = withContext(Dispatchers.IO) { fetch(url, credential) }) {
+        val json = when (val fetched = withContext(Dispatchers.IO) { fetch(url, cookies) }) {
             is Fetched.Ok -> fetched.text
             Fetched.SignedOut -> return Result.success() // signed out or session ended: nothing to do
             Fetched.Failed -> return Result.retry()
@@ -44,7 +44,7 @@ class NotificationWorker(context: Context, params: WorkerParameters) : Coroutine
         val body = runCatching { JSONObject(json) }.getOrNull() ?: return Result.success()
         val items = body.optJSONArray("notifications")
         // While the app is open the site shows notifications itself; only move the cursor on.
-        if (items != null && !WebActivity.inForeground) {
+        if (items != null && !MainActivity.inForeground) {
             for (i in 0 until minOf(items.length(), MAX_SHOWN)) {
                 val n = items.optJSONObject(i) ?: continue
                 Notifications.show(
@@ -58,20 +58,6 @@ class NotificationWorker(context: Context, params: WorkerParameters) : Coroutine
         }
         body.optString("cursor").takeIf { it.isNotBlank() }?.let { prefs.edit().putString(KEY_CURSOR, it).apply() }
         return Result.success()
-    }
-
-    private data class Credential(val api: String, val header: String, val value: String)
-
-    /** The native sign-in, or for mentors (who use the website inside the app) the web view's cookie. */
-    private suspend fun credential(): Credential? {
-        val session = Session(applicationContext)
-        val token = session.token
-        if (token != null && !session.webMode) {
-            return Credential("${BuildConfig.API_BASE}/api/app/v1/notifications", "Authorization", "Bearer $token")
-        }
-        val cookies = withContext(Dispatchers.Main) { CookieManager.getInstance().getCookie(Site.BASE) }
-        if (cookies == null || !cookies.contains("proggaa_session=")) return null
-        return Credential(Site.NOTIFICATIONS_API, "Cookie", cookies)
     }
 
     /**
@@ -96,11 +82,11 @@ class NotificationWorker(context: Context, params: WorkerParameters) : Coroutine
         data object Failed : Fetched
     }
 
-    private fun fetch(url: String, credential: Credential): Fetched {
+    private fun fetch(url: String, cookies: String): Fetched {
         val conn = (URL(url).openConnection() as HttpURLConnection).apply {
             connectTimeout = 15_000
             readTimeout = 15_000
-            setRequestProperty(credential.header, credential.value)
+            setRequestProperty("Cookie", cookies)
             setRequestProperty("Accept", "application/json")
             setRequestProperty("User-Agent", "ProggaaApp/Android/${BuildConfig.VERSION_NAME}")
         }
