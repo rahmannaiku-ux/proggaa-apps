@@ -38,8 +38,8 @@ object Site {
     /** New, unread notifications for the signed-in person (see the website's /api/app/notifications). */
     const val NOTIFICATIONS_API = "$BASE/api/app/notifications"
 
-    /** Pages that belong on the website, not in the app (checking a certificate is done in the browser). */
-    private val WEBSITE_ONLY = listOf("/certificates/verify")
+    /** Pages that belong on the website, not in the app (certificate checks, books). */
+    private val WEBSITE_ONLY = listOf("/certificates/verify", "/books", "/my-books")
 
     /** Whether a prooggaa.com address is one of the website-only pages, to open in the browser. */
     fun isWebsiteOnly(url: String?): Boolean {

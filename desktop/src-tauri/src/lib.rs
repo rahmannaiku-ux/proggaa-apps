@@ -170,8 +170,9 @@ fn follow_page_fullscreen(window: &tauri::WebviewWindow) {
 }
 
 /// Pages of the site that belong on the website, not in the app (checking a
-/// certificate is done in the browser, where it can be shared and trusted).
-const WEBSITE_ONLY: &[&str] = &["/certificates/verify"];
+/// certificate is done in the browser, where it can be shared and trusted;
+/// books are only seen and ordered on the website).
+const WEBSITE_ONLY: &[&str] = &["/certificates/verify", "/books", "/my-books"];
 
 /// Where the app's own window may go. Anything else (YouTube, Facebook, a
 /// link in a post, a website-only page...) opens in the person's normal browser instead.
@@ -524,6 +525,10 @@ mod tests {
         assert!(!opens("https://prooggaa.com/certificates/verify/PRG-AAAA-BBBB-CCCC"));
         assert!(!opens("https://prooggaa.com/certificates/verify?id=x"));
         assert!(opens("https://prooggaa.com/certificates/verifying-soon"));
+        assert!(!opens("https://prooggaa.com/books"));
+        assert!(!opens("https://prooggaa.com/books/physics"));
+        assert!(!opens("https://prooggaa.com/my-books/abc"));
+        assert!(opens("https://book.prooggaa.com/book-admin/books"));
     }
 
     #[test]

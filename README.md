@@ -36,8 +36,9 @@ new release. A release is only needed when the app itself changes (updater, noti
   of checkout. Free missions can still be joined in the app.
 - **No landing page:** the apps open at `/dashboard`, which goes to the login screen when signed out. The site sends
   the apps from `/` to `/login` (or `/dashboard` when signed in), so they never show the marketing home page.
-- **Website-only pages:** certificate verification (`/certificates/verify`) always opens in the normal browser,
-  never inside the apps (both apps check every address; the site also sends its own links there).
+- **Website-only pages:** certificate verification (`/certificates/verify`) and books (`/books`, `/my-books`) always
+  open in the normal browser, never inside the apps (both apps check every address; the site also sends its own links
+  there).
 - **Offline:** the Windows app opens on a small local page (`desktop/dist/index.html`) that waits for a connection
   before opening the site. Android shows an offline screen with **Try again**.
 

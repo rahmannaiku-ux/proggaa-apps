@@ -76,6 +76,9 @@ class SiteTest {
         assertFalse(Site.isWebsiteOnly("https://prooggaa.com/medals"))
         assertFalse(Site.isWebsiteOnly("https://evil.example/certificates/verify"))
         assertFalse(Site.isWebsiteOnly(null))
+        assertTrue(Site.isWebsiteOnly("https://prooggaa.com/books"))
+        assertTrue(Site.isWebsiteOnly("https://prooggaa.com/my-books/abc"))
+        assertFalse(Site.isWebsiteOnly("https://book.prooggaa.com/book-admin/books"))
     }
 
     @Test
